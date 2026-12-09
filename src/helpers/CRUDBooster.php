@@ -730,7 +730,7 @@ class CRUDBooster
         $from_email = $queue->email_from_email;
         $from_name = $queue->email_from_name;
         $cc_email = $queue->email_cc_email;
-        $attachments = unserialize($queue->email_attachments);
+        $attachments = RuntimeCompatibility::queuedAttachments($queue->email_attachments ?? null);
 
         \Mail::send("crudbooster::emails.blank", ['content' => $html], function ($message) use (
             $html,
@@ -776,9 +776,9 @@ class CRUDBooster
             $template->subject = str_replace('['.$key.']', $val, $template->subject);
         }
         $subject = $template->subject;
-        $attachments = ($config['attachments']) ?: [];
+        $attachments = RuntimeCompatibility::attachmentPaths($config['attachments'] ?? null);
 
-        if ($config['send_at'] != null) {
+        if (($config['send_at'] ?? null) != null) {
             $a = [];
             $a['send_at'] = $config['send_at'];
             $a['email_recipient'] = $to;
@@ -1143,25 +1143,16 @@ class CRUDBooster
         $user_agent = Request::header('User-Agent');
         $authorization = Request::header('Authorization');
 
-        if ($allowedUserAgent && count($allowedUserAgent)) {
-            $userAgentValid = false;
-            foreach ($allowedUserAgent as $a) {
-                if (stripos($user_agent, $a) !== false) {
-                    $userAgentValid = true;
-                    break;
-                }
-            }
-            if ($userAgentValid == false) {
-                $result['api_status'] = 0;
-                $result['api_message'] = "THE DEVICE AGENT IS INVALID";
-                $res = response()->json($result, 400);
-                $res->send();
-                exit;
-            }
+        if (!RuntimeCompatibility::userAgentAllowed($allowedUserAgent, $user_agent)) {
+            $result['api_status'] = 0;
+            $result['api_message'] = "THE DEVICE AGENT IS INVALID";
+            $res = response()->json($result, 400);
+            $res->send();
+            exit;
         }
 
-        $accessToken = ltrim($authorization,"Bearer ");
-        $accessTokenData = Cache::get("api_token_".$accessToken);
+        $accessToken = RuntimeCompatibility::bearerToken($authorization);
+        $accessTokenData = $accessToken === null ? null : Cache::get("api_token_".$accessToken);
         if(!$accessTokenData) {
             response()->json([
                 'api_status'=> 0,
@@ -1190,9 +1181,9 @@ class CRUDBooster
         return true;
     }
 
-    public static function sendFCM($regID = [], $data)
+    public static function sendFCM($regID, $data)
     {
-        if (! $data['title'] || ! $data['content']) {
+        if (empty($data['title']) || empty($data['content'])) {
             return 'title , content null !';
         }
 

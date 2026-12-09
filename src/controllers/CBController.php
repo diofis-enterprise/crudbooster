@@ -5,6 +5,7 @@ error_reporting(E_ALL ^ E_NOTICE);
 
 use CB;
 use crocodicstudio\crudbooster\export\DefaultExportXls;
+use crocodicstudio\crudbooster\helpers\PhpCompatibility;
 use CRUDBooster;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Cache;
@@ -559,21 +560,21 @@ class CBController extends Controller
                 }
 
                 if (@$col['download']) {
-                    $url = (strpos($value, 'http://') !== false) ? $value : asset($value).'?download=1';
                     if ($value) {
+                        $url = (strpos($value, 'http://') !== false) ? $value : asset($value).'?download=1';
                         $value = "<a class='btn btn-xs btn-primary' href='$url' target='_blank' title='Download File'><i class='fa fa-download'></i> Download</a>";
                     } else {
                         $value = " - ";
                     }
                 }
 
-                if ($col['str_limit']) {
-                    $value = trim(strip_tags($value));
+                if ($col['str_limit'] ?? false) {
+                    $value = trim(strip_tags($value ?? ''));
                     $value = str_limit($value, $col['str_limit']);
                 }
 
-                if ($col['nl2br']) {
-                    $value = nl2br($value);
+                if ($col['nl2br'] ?? false) {
+                    $value = nl2br($value ?? '');
                 }
 
                 if ($col['callback_php']) {
@@ -588,19 +589,9 @@ class CBController extends Controller
                     $value = call_user_func($col['callback'], $row);
                 }
 
-                $datavalue = @unserialize($value);
-                if ($datavalue !== false) {
-                    if ($datavalue) {
-                        $prevalue = [];
-                        foreach ($datavalue as $d) {
-                            if ($d['label']) {
-                                $prevalue[] = $d['label'];
-                            }
-                        }
-                        if ($prevalue && count($prevalue)) {
-                            $value = implode(", ", $prevalue);
-                        }
-                    }
+                $labels = PhpCompatibility::legacyLabels($value);
+                if ($labels !== null) {
+                    $value = $labels;
                 }
 
                 $html_content[] = $value;
@@ -1065,13 +1056,13 @@ class CBController extends Controller
             //multitext colomn
             if ($ro['type'] == 'multitext') {
                 $name = $ro['name'];
-                $multitext = "";
-                $maxI = ($this->arr[$name])?count($this->arr[$name]):0;
-                for ($i = 0; $i <= $maxI - 1; $i++) {
-                    $multitext .= $this->arr[$name][$i]."|";
+                try {
+                    $this->arr[$name] = PhpCompatibility::multitext($this->arr[$name] ?? null);
+                } catch (\InvalidArgumentException $e) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        $name => [$e->getMessage()],
+                    ]);
                 }
-                $multitext = substr($multitext, 0, strlen($multitext) - 1);
-                $this->arr[$name] = $multitext;
             }
 
             if ($ro['type'] == 'googlemaps') {
